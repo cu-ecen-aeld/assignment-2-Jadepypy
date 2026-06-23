@@ -1,4 +1,9 @@
 #include "systemcalls.h"
+#include <stdlib.h>   // system(), exit()
+#include <unistd.h>   // fork(), execv()
+#include <sys/wait.h> // waitpid(), WIFEXITED(), WEXITSTATUS()
+#include <sys/types.h> // pid_t
+#include <fcntl.h>    // open() — needed for do_exec_redirect
 
 /**
  * @param cmd the command to execute with system()
@@ -16,8 +21,8 @@ bool do_system(const char *cmd)
  *   and return a boolean true if the system() call completed with success
  *   or false() if it returned a failure
 */
-
-    return true;
+    int ret = system(cmd);
+    return ret == 0;
 }
 
 /**
@@ -49,6 +54,7 @@ bool do_exec(int count, ...)
     // and may be removed
     command[count] = command[count];
 
+    va_end(args);
 /*
  * TODO:
  *   Execute a system command by calling fork, execv(),
@@ -58,10 +64,18 @@ bool do_exec(int count, ...)
  *   as second argument to the execv() command.
  *
 */
-
-    va_end(args);
-
-    return true;
+    pid_t pid = fork();
+    if (pid == -1) {
+        return false;
+    }
+    if (pid == 0) {
+        execv(command[0], command);
+        exit(1);
+    }
+    
+    int status;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 /**
@@ -84,6 +98,7 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
     // and may be removed
     command[count] = command[count];
 
+    va_end(args);
 
 /*
  * TODO
@@ -92,8 +107,24 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
  *   The rest of the behaviour is same as do_exec()
  *
 */
-
-    va_end(args);
-
-    return true;
+    int fd = open(outputfile, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        return false;
+    }
+    
+    pid_t pid = fork();
+    if (pid == -1) {
+        return false;
+    }
+    
+    if (pid == 0) {
+        if (dup2(fd, STDOUT_FILENO) < 0) exit(1);
+        close(fd);
+        execv(command[0], command);
+        exit(1);
+    }
+    close(fd);
+    int status;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
